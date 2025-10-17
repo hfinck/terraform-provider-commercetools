@@ -151,6 +151,12 @@ func resourceProductType() *schema.Resource {
 					},
 				},
 			},
+			"manage_all_attributes": {
+				Description: "When false, only attributes defined in this resource are managed; existing attributes not declared in Terraform are left untouched. Defaults to true for backwards compatibility.",
+				Type:        schema.TypeBool,
+				Optional:    true,
+				Default:     true,
+			},
 			"version": {
 				Type:     schema.TypeInt,
 				Computed: true,
@@ -405,8 +411,9 @@ func resourceProductTypeUpdate(ctx context.Context, d *schema.ResourceData, m an
 
 	if d.HasChange("attribute") {
 		o, n := d.GetChange("attribute")
+		manageAllAttributes := d.Get("manage_all_attributes").(bool)
 		attrChangeActions, err := resourceProductTypeAttributeChangeActions(
-			o.([]any), n.([]any))
+			o.([]any), n.([]any), manageAllAttributes)
 		if err != nil {
 			return diag.FromErr(err)
 		}
@@ -503,7 +510,7 @@ func resourceProductTypeValidateAttribute(old, new []any) error {
 	return nil
 }
 
-func resourceProductTypeAttributeChangeActions(oldValues []any, newValues []any) ([]platform.ProductTypeUpdateAction, error) {
+func resourceProductTypeAttributeChangeActions(oldValues []any, newValues []any, manageAllAttributes bool) ([]platform.ProductTypeUpdateAction, error) {
 	oldAttrs, err := mapAttributeDefinition(oldValues)
 	if err != nil {
 		return nil, err
@@ -523,11 +530,13 @@ func resourceProductTypeAttributeChangeActions(oldValues []any, newValues []any)
 	var actions []platform.ProductTypeUpdateAction
 
 	// Check if we have attributes which are removed and generate the corresponding
-	// remove attribute actions
-	for _, name := range oldAttrs.Keys() {
-		if _, ok := newAttrs.Get(name); !ok {
-			actions = append(actions, platform.ProductTypeRemoveAttributeDefinitionAction{Name: name})
-			attrOrder = removeValueFromSlice(attrOrder, name)
+	// remove attribute actions - but only if manageAllAttributes is true
+	if manageAllAttributes {
+		for _, name := range oldAttrs.Keys() {
+			if _, ok := newAttrs.Get(name); !ok {
+				actions = append(actions, platform.ProductTypeRemoveAttributeDefinitionAction{Name: name})
+				attrOrder = removeValueFromSlice(attrOrder, name)
+			}
 		}
 	}
 
